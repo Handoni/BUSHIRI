@@ -28,7 +28,7 @@ def main():
         destination = json.load(r)
     if destination.get("send"):
         send(dict(destination, wan=True))
-        print("Wake packet sent; delivery is confirmed by the Windows host.")
+        print("Sent 3 UDP magic packets. Delivery requires separate receiver confirmation.")
     else:
         print("Request expired, superseded, or the host is already online.")
 

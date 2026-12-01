@@ -458,9 +458,23 @@ export default {
         return json({ error: "Unauthorized" }, 401);
       if (!env.WAKE_DISPATCH_TOKEN)
         return json({ error: "Wake token missing" }, 503);
-      // The all-zero ID cannot match a real Discord interaction. No wake packet is sent.
+      // The default smoke test sends no packet. A live UDP check requires an awake host.
+      const udp = new URL(request.url).searchParams.get("udp") === "1";
+      let id = "00000000000000000000";
+      if (udp) {
+        id =
+          "00" +
+          Date.now() +
+          String(crypto.getRandomValues(new Uint16Array(1))[0]).padStart(
+            5,
+            "0",
+          );
+        const probe = await call(env, { op: "armUdpTest", id });
+        if (!probe.armed)
+          return json({ error: "Host offline or a UDP check is pending" }, 409);
+      }
       try {
-        await dispatchWake(env, "00000000000000000000");
+        await dispatchWake(env, id);
         return json({ dispatched: true });
       } catch (e) {
         return json({ error: e.message }, 502);
@@ -527,7 +541,10 @@ export default {
       if (!(await isWakeRunner(request)))
         return json({ error: "Unauthorized" }, 401);
       const { id } = await request.json();
-      const pending = await call(env, { op: "relay", once: true });
+      const pending =
+        typeof id === "string" && id.startsWith("00")
+          ? await call(env, { op: "claimUdpTest", id })
+          : await call(env, { op: "relay", once: true });
       if (!pending.wake || pending.wake !== id) return json({ send: false });
       if (!env.WAKE_MAC || !env.GAME_ADDRESS || !env.WAKE_PORT)
         return json({ error: "Wake target unavailable" }, 503);

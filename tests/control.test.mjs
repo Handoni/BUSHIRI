@@ -13,6 +13,22 @@ function press(s, name, n = 1) {
 }
 const heartbeat = (s, status, players) =>
   transition(s, { op: "host", status, players, note: null }, now);
+test("UDP receipt test needs a fresh host and a matching one-time request", () => {
+  const s = {},
+    id = "00180000000000012345";
+  const arm = () => transition(s, { op: "armUdpTest", id }, now);
+  const claim = (at = now, key = id) =>
+    transition(s, { op: "claimUdpTest", id: key }, at).wake;
+  assert.equal(arm().armed, false);
+  heartbeat(s, "stopped", null);
+  assert.equal(arm().armed, true);
+  assert.equal(arm().armed, false);
+  assert.equal(claim(now, "00000000000000000000"), null);
+  assert.equal(claim(now + 46000), null);
+  assert.equal(claim(), id);
+  assert.equal(claim(), null);
+  assert.equal(s.intent, undefined);
+});
 test("live membership updates buttons immediately and ignores stale generation or cached pings", () => {
   const s = {};
   const host = { op: "host", generation: "A", status: "running", players: 0 };

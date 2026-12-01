@@ -149,6 +149,17 @@ export function panel(s, env, now) {
 export function transition(s, req, now) {
   const up = online(s, now);
   const pending = s.intent?.expires > now ? s.intent : null;
+  if (req.op === "armUdpTest") {
+    if (!up || s.udpTest?.expires > now) return { armed: false };
+    s.udpTest = { id: req.id, expires: now + 120_000 };
+    return { armed: true };
+  }
+  if (req.op === "claimUdpTest") {
+    if (!up || s.udpTest?.id !== req.id || !(s.udpTest.expires > now))
+      return { wake: null };
+    delete s.udpTest;
+    return { wake: req.id };
+  }
   if (req.op === "presence") {
     if (
       !up ||
