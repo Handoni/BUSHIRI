@@ -47,13 +47,13 @@ def report(config, kind, data):
         return json.load(response)
 
 
-def poll(step, interval=10):
+def poll(step, interval=10, wait=time.sleep):
     while True:
         try:
             step()
         except (OSError, ValueError, RuntimeError) as exc:
             print(time.strftime("%Y-%m-%d %H:%M:%S"), str(exc), flush=True)
-        time.sleep(interval)
+        wait(interval)
 
 
 def write_json(path, value):

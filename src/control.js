@@ -149,7 +149,29 @@ export function panel(s, env, now) {
 export function transition(s, req, now) {
   const up = online(s, now);
   const pending = s.intent?.expires > now ? s.intent : null;
+  if (req.op === "presence") {
+    if (
+      !up ||
+      s.host.status !== "running" ||
+      s.host.generation !== req.generation
+    )
+      return { accepted: false };
+    s.presence = { at: now, generation: req.generation, players: req.players };
+    s.host = { ...s.host, players: req.players };
+    return { accepted: true };
+  }
   if (req.op === "host") {
+    if (
+      req.status !== "running" ||
+      !req.generation ||
+      s.presence?.generation !== req.generation
+    )
+      delete s.presence;
+    // A server-list ping may briefly return a cached count after a join or leave.
+    const players =
+      s.presence && now - s.presence.at < 12_000
+        ? s.presence.players
+        : req.players;
     if (
       pendingStart(s, now) &&
       (["starting", "running", "unmanaged"].includes(req.status) ||
@@ -159,14 +181,15 @@ export function transition(s, req, now) {
     if (
       pendingStop(s, now) &&
       (req.status !== "running" ||
-        req.players > 0 ||
+        players > 0 ||
         (req.note?.includes("종료 취소") && req.note !== s.host?.note))
     )
       s.intent = null;
     s.host = {
       at: now,
       status: req.status,
-      players: req.players,
+      players,
+      generation: req.generation,
       note: req.note,
     };
     return { intent: s.intent?.expires > now ? s.intent : null };

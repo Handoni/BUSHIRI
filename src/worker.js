@@ -128,7 +128,7 @@ export class AtmControl {
     const req = await request.json();
     if (req.op === "sync") {
       try {
-        await this.syncPanel();
+        await this.queuePanel();
         await this.ctx.storage.delete("panelError");
       } catch (e) {
         await this.ctx.storage.put(
@@ -187,14 +187,29 @@ export class AtmControl {
         await store.put("state", state);
       const changed =
         (req.op === "command" && req.name !== "status") ||
-        (req.op === "host" &&
-          (previous?.status !== req.status ||
-            previous?.players !== req.players ||
-            previous?.note !== req.note));
+        ((req.op === "host" || req.op === "presence") &&
+          (previous?.status !== state.host?.status ||
+            previous?.players !== state.host?.players ||
+            previous?.note !== state.host?.note));
       return { result, changed };
     });
-    if (result.changed) this.ctx.waitUntil(this.syncPanel());
+    if (result.changed) this.ctx.waitUntil(this.queuePanel());
     return json(result.result);
+  }
+  queuePanel() {
+    this.dirty = true;
+    if (!this.panelJob)
+      this.panelJob = (async () => {
+        try {
+          while (this.dirty) {
+            this.dirty = false;
+            await this.syncPanel();
+          }
+        } finally {
+          this.panelJob = null;
+        }
+      })();
+    return this.panelJob;
   }
   async syncPanel() {
     const db = this.ctx.storage,
@@ -215,10 +230,17 @@ export class AtmControl {
         Date.now() - state.host.at < 45000 &&
         env.GAME_ADDRESS
       ) {
-        state.publicPort = await checkGamePort(env.GAME_ADDRESS);
-        await db.put("publicPort", state.publicPort);
+        if (Date.now() - ((await db.get("portCheckedAt")) ?? 0) > 55_000) {
+          state.publicPort = await checkGamePort(env.GAME_ADDRESS);
+          await db.put({
+            publicPort: state.publicPort,
+            portCheckedAt: Date.now(),
+          });
+        } else {
+          state.publicPort = await db.get("publicPort");
+        }
       } else {
-        await db.delete("publicPort");
+        await db.delete(["publicPort", "portCheckedAt"]);
       }
       const payload = panel(state, env, Date.now());
       let id = await db.get("panelId");
@@ -403,6 +425,39 @@ export default {
       return json({ scheduled: true }, 202);
     }
     if (request.method !== "POST") return json({ error: "Not Found" }, 404);
+    if (path === "/api/agent/wake-check") {
+      if (!authorized(request, env.HOST_TOKEN))
+        return json({ error: "Unauthorized" }, 401);
+      if (!env.WAKE_DISPATCH_TOKEN)
+        return json({ error: "Wake token missing" }, 503);
+      // The all-zero ID cannot match a real Discord interaction. No wake packet is sent.
+      try {
+        await dispatchWake(env, "00000000000000000000");
+        return json({ dispatched: true });
+      } catch (e) {
+        return json({ error: e.message }, 502);
+      }
+    }
+    if (path === "/api/agent/presence") {
+      if (!authorized(request, env.HOST_TOKEN))
+        return json({ error: "Unauthorized" }, 401);
+      const p = await request.json().catch(() => null);
+      if (
+        typeof p?.generation !== "string" ||
+        !p.generation.length ||
+        p.generation.length > 100 ||
+        !Number.isSafeInteger(p.players) ||
+        p.players < 0
+      )
+        return json({ error: "Invalid presence" }, 400);
+      return json(
+        await call(env, {
+          op: "presence",
+          generation: p.generation,
+          players: p.players,
+        }),
+      );
+    }
     if (path === "/api/agent/host" || path === "/api/agent/relay") {
       const host = path.endsWith("/host");
       if (!authorized(request, host ? env.HOST_TOKEN : env.RELAY_TOKEN))
@@ -419,6 +474,8 @@ export default {
         "인원 확인 실패 · 종료 취소",
         "게임 정상 종료 · PC 유휴 대기",
         "게임 시작 요청 처리",
+        "PC 자동 종료 예약 취소",
+        "입력 감지 · PC 종료 예약 취소",
       ]);
       return json(
         await call(
@@ -426,6 +483,10 @@ export default {
           host
             ? {
                 op: "host",
+                generation:
+                  typeof body.generation === "string"
+                    ? body.generation.slice(0, 100)
+                    : null,
                 status: body.status,
                 players,
                 note: notes.has(body.note) ? body.note : null,

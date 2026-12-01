@@ -9,8 +9,10 @@ import threading
 import time
 
 from common import poll, read_json, report, settings, write_json
+from console_commands import deliver_commands
 from minecraft import players
-from idle import eligible
+from idle import arm_idle, idle_decision
+from presence import watch
 
 
 def acquire(path):
@@ -55,7 +57,7 @@ def supervise(config, folder, data, generation):
 
     def state(status, note=None, stop_id=None):
         write_json(state_file, {"generation": generation, "status": status,
-                                "note": note, "stop_id": stop_id})
+                                "note": note, "stop_id": stop_id, "console_input": status == "running"})
 
     try:
         state("starting")
@@ -89,6 +91,8 @@ def supervise(config, folder, data, generation):
             announced, stopping = False, False
             processed, pending, sent = None, None, 0.0
             while game.poll() is None:
+                if ready.is_set() and not shutdown_log.is_set() and not pending:
+                    deliver_commands(data, generation, game.stdin)
                 request = read_json(data / "stop.json", {}) or {}
                 if (not stopping and ready.is_set() and request.get("generation") == generation
                         and request.get("id") != processed and request.get("expires", 0) > time.time() * 1000):
@@ -118,7 +122,7 @@ def supervise(config, folder, data, generation):
             reader.join(5)
             clean_stop = game.returncode == 0 and pending and shutdown_log.is_set()
             if clean_stop:
-                write_json(data / "idle.json", {"since": time.time(), "id": pending})
+                write_json(data / "idle.json", arm_idle(pending, data) if config.get("idle_shutdown") else None)
             state("stopped" if game.returncode == 0 else "error",
                   "게임 정상 종료 · PC 유휴 대기" if clean_stop else None, processed)
     except (OSError, ValueError) as exc:
@@ -132,13 +136,15 @@ def host(config, config_path, folder, data):
     lock = acquire(data / "agent.lock")
     if lock is None:
         raise SystemExit("A host agent is already running")
+    threading.Thread(target=watch, args=(config, data), daemon=True, name="ATM10 players").start()
     port = game_port(folder)
     receipt = data / "receipt.json"
     launched = None
 
     def tick():
-        nonlocal launched
+        nonlocal launched, reported_game
         game = read_json(data / "game.json", {})
+        reported_game = game
         active = locked(data / "java.lock")
         if active:
             status = game.get("status", "starting")
@@ -148,7 +154,8 @@ def host(config, config_path, folder, data):
             status = "unmanaged"
         else:
             status = "error" if game.get("status") == "error" else "stopped"
-        result = report(config, "host", {"status": status, "note": game.get("note"),
+        result = report(config, "host", {"status": status, "generation": game.get("generation") if active else None,
+                                         "note": game.get("note"),
                                          "players": players(port) if status == "running" else None})
         intent = result.get("intent")
         idle_file = data / "idle.json"
@@ -156,12 +163,18 @@ def host(config, config_path, folder, data):
         if idle:
             if active or listening(port) or (intent and intent["action"] == "start"):
                 write_json(idle_file, None)
-            elif (config.get("idle_shutdown") is True and status == "stopped"
-                  and eligible(idle["since"]) and not locked(data / "java.lock") and not listening(port)):
-                power = subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/shutdown.exe"),
-                                        "/s", "/t", "0"], check=False)
-                if power.returncode == 0:
+            elif config.get("idle_shutdown") is True and status == "stopped":
+                decision = idle_decision(idle, data)
+                if decision == "wait":
+                    write_json(idle_file, idle)
+                else:
                     write_json(idle_file, None)
+                    if decision == "shutdown" and not locked(data / "java.lock") and not listening(port):
+                        subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/shutdown.exe"),
+                                        "/s", "/t", "0"], check=False)
+                    elif decision == "cancel" and not locked(data / "java.lock"):
+                        game["note"] = "PC 자동 종료 예약 취소"
+                        write_json(data / "game.json", game)
         if not intent or read_json(receipt) == intent["id"]:
             return
         if intent["action"] == "start":
@@ -185,8 +198,18 @@ def host(config, config_path, folder, data):
             return
         write_json(receipt, intent["id"])
 
+    def wait_for_state(interval):
+        # Wake the cloud reporter as soon as the separate supervisor writes a change.
+        end = time.monotonic() + interval
+        path = data / "game.json"
+        while time.monotonic() < end:
+            if read_json(path, {}) != reported_game:
+                break
+            time.sleep(0.25)
+
+    reported_game = None
     try:
-        poll(tick)
+        poll(tick, wait=wait_for_state)
     finally:
         lock.close()
 

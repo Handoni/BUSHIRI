@@ -13,6 +13,27 @@ function press(s, name, n = 1) {
 }
 const heartbeat = (s, status, players) =>
   transition(s, { op: "host", status, players, note: null }, now);
+test("live membership updates buttons immediately and ignores stale generation or cached pings", () => {
+  const s = {};
+  const host = { op: "host", generation: "A", status: "running", players: 0 };
+  transition(s, host, now);
+  const event = { op: "presence", generation: "A", players: 1 };
+  assert.equal(transition(s, event, now + 1).accepted, true);
+  const canStop = () =>
+    !panel(s, {}, now + 5).components[0].components.at(-1).components[1]
+      .disabled;
+  assert.equal(canStop(), false);
+  transition(s, host, now + 2);
+  assert.equal(canStop(), false);
+  assert.equal(
+    transition(s, { ...event, generation: "B", players: 0 }, now + 3).accepted,
+    false,
+  );
+  transition(s, { ...event, players: 0 }, now + 4);
+  assert.equal(canStop(), true);
+  transition(s, { ...host, status: "stopped" }, now + 5);
+  assert.equal(transition(s, event, now + 6).accepted, false);
+});
 test("offline wake is finite, idempotent and cancelled by a later stop", () => {
   const s = {};
   assert.equal(press(s, "power").wake, true);

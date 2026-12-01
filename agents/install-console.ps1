@@ -6,10 +6,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $agentDir = Join-Path $InstallDir 'agents'
 $null = New-Item -ItemType Directory -Path $agentDir -Force
-$source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'console.py')).Path
 $script = [IO.Path]::GetFullPath((Join-Path $agentDir 'console.py'))
-if ($source -ne $script) {
-    Copy-Item -LiteralPath $source -Destination $script -Force
+foreach ($file in @('common.py', 'idle.py', 'console_commands.py', 'console.py')) {
+    $source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot $file)).Path
+    $target = [IO.Path]::GetFullPath((Join-Path $agentDir $file))
+    if ($source -ne $target) {
+        Copy-Item -LiteralPath $source -Destination $target -Force
+    }
 }
 $exe = (Resolve-Path -LiteralPath $Pythonw).Path
 $state = Join-Path $InstallDir 'atm10-state'
