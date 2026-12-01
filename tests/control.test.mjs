@@ -68,6 +68,15 @@ test("card shows PC boot first and game startup as soon as the host reports", ()
   heartbeat(s, "running", 0);
   assert.equal(transition(s, { op: "relay" }, now + 46000).wake, null);
 });
+test("a start pressed right after physical shutdown becomes a wake when the heartbeat expires", () => {
+  const s = {};
+  heartbeat(s, "stopped", null);
+  assert.equal(press(s, "power").wake, false);
+  assert.equal(
+    transition(s, { op: "relay", once: true }, now + 46_000).wake,
+    s.intent.id,
+  );
+});
 test("stop fails closed on players, unknown count, startup and stale hosts", () => {
   for (const [status, players] of [
     ["running", 1],

@@ -128,7 +128,7 @@ export class AtmControl {
     const req = await request.json();
     if (req.op === "sync") {
       try {
-        await this.queuePanel();
+        await Promise.all([this.queuePanel(), this.ensureWake()]);
         await this.ctx.storage.delete("panelError");
       } catch (e) {
         await this.ctx.storage.put(
@@ -194,7 +194,35 @@ export class AtmControl {
       return { result, changed };
     });
     if (result.changed) this.ctx.waitUntil(this.queuePanel());
+    if (result.result.wake) this.ctx.waitUntil(this.ensureWake());
     return json(result.result);
+  }
+  async ensureWake() {
+    if (!this.env.WAKE_DISPATCH_TOKEN) return;
+    const db = this.ctx.storage;
+    const id = await db.transaction(async (tx) => {
+      const now = Date.now();
+      const state = (await tx.get("state")) ?? {};
+      const { wake } = transition(state, { op: "relay", once: true }, now);
+      if (!wake) return null;
+      const last = await tx.get("wakeDispatch");
+      if (last?.id === wake && last.retryAfter > now) return null;
+      await tx.put("wakeDispatch", {
+        id: wake,
+        retryAfter: state.intent.expires,
+      });
+      return wake;
+    });
+    if (!id) return;
+    try {
+      await dispatchWake(this.env, id);
+    } catch (err) {
+      console.error(err.message);
+      await db.transaction(async (tx) => {
+        if ((await tx.get("wakeDispatch"))?.id === id)
+          await tx.put("wakeDispatch", { id, retryAfter: Date.now() + 30_000 });
+      });
+    }
   }
   queuePanel() {
     this.dirty = true;
@@ -532,10 +560,6 @@ export default {
     if (!name || !/^\d{15,22}$/.test(i.id))
       return reply("사용할 수 없는 명령입니다.");
     const r = await call(env, { op: "command", name, id: i.id });
-    if (r.wake && env.WAKE_DISPATCH_TOKEN)
-      ctx.waitUntil(
-        dispatchWake(env, i.id).catch((e) => console.error(e.message)),
-      );
     return i.type === 3 && r.quiet ? json({ type: 6 }) : reply(r.text);
   },
 };
