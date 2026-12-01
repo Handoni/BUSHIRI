@@ -24,13 +24,15 @@ class ShutdownPolicyTests(unittest.TestCase):
     def decide(self):
         return idle.idle_decision(self.record, ".")
 
-    def test_requires_thirty_minutes_observed_by_all_sessions(self):
-        for elapsed in range(15, 1800, 15):
+    def test_requires_five_minutes_observed_by_all_sessions(self):
+        for elapsed in range(15, 300, 15):
             self.now = self.observed = 2000 + elapsed
             self.assertEqual(self.decide(), "wait")
-        self.now = 3800
+        self.now = self.observed = 2299
         self.assertEqual(self.decide(), "wait")
-        self.observed = 3800
+        self.now = 2300
+        self.assertEqual(self.decide(), "wait")
+        self.observed = 2300
         self.assertEqual(self.decide(), "shutdown")
 
     def test_input_session_change_or_monitor_restart_cancels(self):

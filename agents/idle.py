@@ -9,7 +9,7 @@ import uuid
 from common import read_json, write_json
 
 
-IDLE_SECONDS = 30 * 60
+IDLE_SECONDS = 5 * 60
 MAX_HOST_GAP = 30
 MAX_DESKTOP_GAP = 12
 
