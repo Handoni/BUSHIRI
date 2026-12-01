@@ -1,0 +1,27 @@
+name: Wake ATM10
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Discord interaction ID
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Send the pending wake packet
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          CONTROL_URL: ${{ vars.CONTROL_URL }}
+          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
+          WAKE_MAC: ${{ secrets.WAKE_MAC }}
+          WAKE_DESTINATION: ${{ secrets.WAKE_DESTINATION }}
+          WAKE_PORT: ${{ secrets.WAKE_PORT }}
+        run: python3 agents/wake.py --request-id "$REQUEST_ID"

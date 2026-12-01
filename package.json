@@ -1,14 +1,13 @@
 {
-  "name": "bushiri",
+  "name": "bushiri-atm10",
   "private": true,
-  "version": "0.1.0",
-  "packageManager": "pnpm@10.17.1",
+  "type": "module",
   "scripts": {
-    "dev": "concurrently \"pnpm --filter @bushiri/worker dev\" \"pnpm --filter @bushiri/web dev\"",
-    "test": "pnpm --filter @bushiri/worker test",
-    "typecheck": "pnpm -r typecheck"
+    "dev": "wrangler dev",
+    "test": "node --test tests/*.test.mjs",
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "wrangler": "4.170.0"
   }
 }

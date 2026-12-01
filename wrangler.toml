@@ -1,0 +1,19 @@
+name = "bushiri-api"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+DISCORD_GUILD_ID = "955816027864842300"
+PANEL_CHANNEL_ID = "955816034030481430"
+
+[[durable_objects.bindings]]
+name = "CONTROL"
+class_name = "AtmControl"
+
+[[migrations]]
+tag = "atm10-control-v1"
+new_sqlite_classes = ["AtmControl"]
+
+[triggers]
+crons = ["* * * * *"]
