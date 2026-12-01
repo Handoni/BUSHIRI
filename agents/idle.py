@@ -26,46 +26,51 @@ class Info(ctypes.Structure):
                 ("input", ctypes.c_int64), ("logon", ctypes.c_int64), ("now", ctypes.c_int64)]
 
 
-class LastInput(ctypes.Structure):
-    _fields_ = [("size", w.UINT), ("tick", w.DWORD)]
-
-
 class DesktopInputMonitor:
-    """Record the input timestamp for this desktop; Windows isolates it by session."""
+    """Publish device activity and continuity from the interactive console session."""
 
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, window):
+        from raw_input import RawInput, desktop_visible
         self.directory = Path(data_dir)
         self.session = w.DWORD()
-        self.ready = ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(self.session))
+        self.desktop_visible = desktop_visible
+        self.raw = None
+        if ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(self.session)) and self.session.value:
+            try:
+                self.raw = RawInput(window)
+            except OSError:
+                pass  # Keep the game console usable; the host cannot arm without fresh observations.
         self.last_write = 0.0
         self.last_observation = None
         self.last_input = None
-        self.changes = 0
+        self.errors = 0
         self.epoch = uuid.uuid4().hex
 
     def observe(self):
-        if not self.ready or not self.session.value:
+        if self.raw is None:
             return
         now = time.time()
-        last = LastInput(ctypes.sizeof(LastInput), 0)
-        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)):
+        path = self.directory / f"desktop-input-{self.session.value}.json"
+        if not self.desktop_visible():
+            if self.last_observation is not None:
+                write_json(path, None)
             self.last_observation = None
             return
-        if self.last_observation is None or not 0 <= now - self.last_observation < MAX_DESKTOP_GAP:
+        if (self.last_observation is None or self.errors != self.raw.errors
+                or not 0 <= now - self.last_observation < MAX_DESKTOP_GAP):
             self.epoch = uuid.uuid4().hex
             self.last_write = 0
+        self.errors = self.raw.errors
         self.last_observation = now
-        if last.tick != self.last_input:
-            self.changes += 1
-        if last.tick == self.last_input and now - self.last_write < 3:
+        latest = (self.raw.keyboard, self.raw.mouse)
+        if latest == self.last_input and now - self.last_write < 3:
             return
         try:
-            write_json(self.directory / f"desktop-input-{self.session.value}.json",
-                       {"at": now, "epoch": self.epoch, "input": last.tick, "changes": self.changes})
+            write_json(path, {"at": now, "epoch": self.epoch, "keyboard": latest[0], "mouse": latest[1]})
         except OSError:
             self.last_observation = None
             return
-        self.last_input, self.last_write = last.tick, now
+        self.last_input, self.last_write = latest, now
 
 
 def session_snapshot(data_dir, now):
@@ -94,15 +99,15 @@ def session_snapshot(data_dir, now):
                     continue
                 if not info.logon or session.state not in (0, 1, 4):
                     return None
-                marker = [session.state, info.logon, info.connected, info.disconnected, info.input]
-                if not info.input and session.state != 4:
+                marker = [session.state, info.logon, info.connected, info.disconnected]
+                if session.state != 4:
                     desktop = read_json(Path(data_dir) / f"desktop-input-{session.id}.json")
                     if (not isinstance(desktop, dict) or not desktop.get("epoch")
-                            or type(desktop.get("input")) is not int
-                            or type(desktop.get("changes")) is not int
+                            or not all(isinstance(desktop.get(k), (float, int))
+                                       and 0 <= desktop[k] <= desktop["at"] for k in ("keyboard", "mouse"))
                             or not 0 <= now - desktop["at"] <= MAX_DESKTOP_GAP):
                         return None
-                    marker.extend([desktop["epoch"], desktop["input"], desktop["changes"]])
+                    marker.extend([desktop["epoch"], desktop["keyboard"], desktop["mouse"]])
                     observed = min(observed, desktop["at"])
                 markers[str(session.id)] = marker
             finally:
@@ -135,7 +140,13 @@ def idle_decision(record, data_dir):
             or now - record["checked"] > MAX_HOST_GAP):
         return "cancel"
     snapshot = session_snapshot(data_dir, now)
-    if snapshot is None or snapshot[0] != record["sessions"]:
+    if snapshot is None or snapshot[0].keys() != record["sessions"].keys():
         return "cancel"
+    for session, marker in snapshot[0].items():
+        baseline = record["sessions"][session]
+        if not isinstance(baseline, list) or marker[:5] != baseline[:5]:
+            return "cancel"
+        if any(event >= record["since"] for event in marker[5:]):
+            return "cancel_input"
     record["checked"] = now
     return "shutdown" if snapshot[1] - record["since"] >= IDLE_SECONDS else "wait"

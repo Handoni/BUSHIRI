@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $agentDir = Join-Path $InstallDir 'agents'
 $null = New-Item -ItemType Directory -Path $agentDir -Force
 $script = [IO.Path]::GetFullPath((Join-Path $agentDir 'console.py'))
-foreach ($file in @('common.py', 'idle.py', 'console_commands.py', 'console.py')) {
+foreach ($file in @('common.py', 'idle.py', 'raw_input.py', 'console_commands.py', 'console.py')) {
     $source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot $file)).Path
     $target = [IO.Path]::GetFullPath((Join-Path $agentDir $file))
     if ($source -ne $target) {

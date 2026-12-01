@@ -164,7 +164,7 @@ def main():
             return
         root = tk.Tk()
         console = Console(root, args.state_dir)
-        inputs = DesktopInputMonitor(args.state_dir)
+        inputs = DesktopInputMonitor(args.state_dir, root.winfo_id())
         inputs.observe()
         console.refresh(args.show)
 

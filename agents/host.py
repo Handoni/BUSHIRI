@@ -134,10 +134,13 @@ def supervise(config, folder, data, generation):
                 time.sleep(0.5)
             reader.join(5)
             clean_stop = game.returncode == 0 and pending and shutdown_log.is_set()
+            note = None
             if clean_stop:
-                write_json(data / "idle.json", arm_idle(pending, data) if config.get("idle_shutdown") else None)
-            state("stopped" if game.returncode == 0 else "error",
-                  "게임 정상 종료 · PC 유휴 대기" if clean_stop else None, processed)
+                reservation = arm_idle(pending, data) if config.get("idle_shutdown") else None
+                write_json(data / "idle.json", reservation)
+                if config.get("idle_shutdown"):
+                    note = "게임 정상 종료 · PC 유휴 대기" if reservation else "PC 자동 종료 예약 취소"
+            state("stopped" if game.returncode == 0 else "error", note, processed)
     except (OSError, ValueError) as exc:
         state("error")
         (data / "last-error.txt").write_text(str(exc), encoding="utf-8")
@@ -174,7 +177,14 @@ def host(config, config_path, folder, data):
         idle_file = data / "idle.json"
         idle = read_json(idle_file)
         if idle:
-            if active or listening(port) or (intent and intent["action"] == "start"):
+            if intent and intent["action"] == "start":
+                write_json(idle_file, None)
+            elif locked(data / "java.lock"):
+                # The finishing supervisor writes the reservation just before releasing its lock.
+                current = read_json(data / "game.json", {})
+                if current.get("stop_id") != idle.get("id") or current.get("status") not in ("stopping", "stopped"):
+                    write_json(idle_file, None)
+            elif listening(port):
                 write_json(idle_file, None)
             elif config.get("idle_shutdown") is True and status == "stopped":
                 decision = idle_decision(idle, data)
@@ -185,8 +195,8 @@ def host(config, config_path, folder, data):
                     if decision == "shutdown" and not locked(data / "java.lock") and not listening(port):
                         subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32/shutdown.exe"),
                                         "/s", "/t", "0"], check=False)
-                    elif decision == "cancel" and not locked(data / "java.lock"):
-                        game["note"] = "PC 자동 종료 예약 취소"
+                    elif decision in ("cancel_input", "cancel") and not locked(data / "java.lock"):
+                        game["note"] = "입력 감지 · PC 종료 예약 취소" if decision == "cancel_input" else "PC 자동 종료 예약 취소"
                         write_json(data / "game.json", game)
         if not intent or read_json(receipt) == intent["id"]:
             return
