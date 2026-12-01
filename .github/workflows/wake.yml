@@ -8,6 +8,7 @@ on:
         type: string
 permissions:
   contents: read
+  id-token: write
 jobs:
   wake:
     runs-on: ubuntu-latest
@@ -19,9 +20,4 @@ jobs:
       - name: Send the pending wake packet
         env:
           REQUEST_ID: ${{ inputs.request_id }}
-          CONTROL_URL: ${{ vars.CONTROL_URL }}
-          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
-          WAKE_MAC: ${{ secrets.WAKE_MAC }}
-          WAKE_DESTINATION: ${{ secrets.WAKE_DESTINATION }}
-          WAKE_PORT: ${{ secrets.WAKE_PORT }}
-        run: python3 agents/wake.py --request-id "$REQUEST_ID"
+        run: python3 agents/github_wake.py "$REQUEST_ID"

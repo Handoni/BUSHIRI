@@ -5,7 +5,7 @@ workers_dev = true
 
 [vars]
 DISCORD_GUILD_ID = "955816027864842300"
-PANEL_CHANNEL_ID = "955816034030481430"
+PANEL_CHANNEL_ID = "1577318755422179368"
 
 [[durable_objects.bindings]]
 name = "CONTROL"

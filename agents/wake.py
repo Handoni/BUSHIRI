@@ -1,7 +1,6 @@
 """Send a magic packet for a still-pending Discord start request."""
 import argparse
 import ipaddress
-import os
 import re
 import socket
 import time
@@ -31,23 +30,8 @@ def send(config):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config")
-    ap.add_argument("--request-id")
+    ap.add_argument("--config", required=True)
     args = ap.parse_args()
-    if args.request_id:
-        if not re.fullmatch(r"\d{15,22}", args.request_id):
-            raise ValueError("Invalid wake request id")
-        config = dict(url=os.environ["CONTROL_URL"], token=os.environ["RELAY_TOKEN"],
-                      destination=os.environ["WAKE_DESTINATION"], port=os.environ["WAKE_PORT"],
-                      mac=os.environ["WAKE_MAC"], wan=True)
-        if not config["url"].startswith("https://") or len(config["token"]) < 32:
-            raise ValueError("Invalid cloud wake configuration")
-        if report(config, "relay", {"once": True}).get("wake") == args.request_id:
-            send(config)
-            print("Wake packet sent. Check the host heartbeat for confirmation.")
-        return
-    if not args.config:
-        ap.error("--config is required for the Android relay")
     config = settings(args.config)
     last_id, last_sent = None, 0.0
 
