@@ -17,15 +17,28 @@ foreach ($file in @('common.py', 'idle.py', 'console_commands.py', 'console.py')
 $exe = (Resolve-Path -LiteralPath $Pythonw).Path
 $state = Join-Path $InstallDir 'atm10-state'
 $arguments = '"' + $script + '" --state-dir "' + $state + '"'
+$account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$taskName = 'BUSHIRI ATM10 Console'
+$action = New-ScheduledTaskAction -Execute $exe -Argument $arguments -WorkingDirectory $agentDir
+$principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Limited
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
+$options = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName $taskName -Principal $principal -Trigger $trigger -Settings $options -Action $action -Force | Out-Null
+
 $shortcuts = New-Object -ComObject WScript.Shell
-foreach ($location in @('Startup', 'DesktopDirectory')) {
-    $folder = [Environment]::GetFolderPath($location)
-    $link = $shortcuts.CreateShortcut((Join-Path $folder 'BUSHIRI ATM10 Console.lnk'))
-    $link.TargetPath = $exe
-    $link.WorkingDirectory = $agentDir
-    $link.Arguments = if ($location -eq 'DesktopDirectory') { $arguments + ' --show' } else { $arguments }
-    $link.Save()
+$linkName = 'BUSHIRI ATM10 Console.lnk'
+$link = $shortcuts.CreateShortcut((Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) $linkName))
+$link.TargetPath = $exe
+$link.WorkingDirectory = $agentDir
+$link.Arguments = $arguments + ' --show'
+$link.Save()
+
+# Migrate the old Explorer Startup shortcut after registering the logon task.
+$legacyPath = Join-Path ([Environment]::GetFolderPath('Startup')) $linkName
+if (Test-Path -LiteralPath $legacyPath) {
+    $legacy = $shortcuts.CreateShortcut($legacyPath)
+    if ($legacy.TargetPath -eq $exe -and $legacy.Arguments -eq $arguments) {
+        Remove-Item -LiteralPath $legacyPath
+    }
 }
-# Launch from the interactive shell so the viewer survives the installer's exit.
-$desktopShell = New-Object -ComObject Shell.Application
-$desktopShell.ShellExecute($exe, ($arguments + ' --show'), $agentDir, 'open', 1)
+Start-ScheduledTask -TaskName $taskName

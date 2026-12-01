@@ -15,7 +15,7 @@ Node 22 이상에서 `npm ci`, `npm test`, `npm run deploy` 순서로 실행합�
 
 ## Windows 호스트
 
-Windows 계정에서 `.\agents\install-console.ps1`을 한 번 실행하면 로그인한 동안 서버를 시작할 때마다 실시간 로그 창이 열립니다. 아래 입력란에 `list` 같은 서버 명령을 입력하고 Enter를 누르면 현재 NeoForge 프로세스가 실행합니다. 창을 닫아도 게임은 계속 실행됩니다. 바탕 화면의 **BUSHIRI ATM10 Console** 바로가기로 다시 열 수 있습니다. 호스트는 실제 서버의 입퇴장 로그를 0.25초 간격으로 읽고 변동된 인원수를 즉시 Worker에 전송합니다.
+Windows 계정에서 `.\agents\install-console.ps1`을 한 번 실행하면 서버를 시작할 때 콘솔이 자동으로 열려 NeoForge 로딩 로그를 표시합니다. 원격 부팅으로 서버가 먼저 시작됐으면 Windows에 로그인할 때 진행 중인 콘솔이 열립니다. 아래 입력란에 `list` 같은 서버 명령을 입력하고 Enter를 누르면 현재 NeoForge 프로세스가 실행합니다. 창을 닫아도 게임은 계속 실행됩니다. 바탕 화면의 **BUSHIRI ATM10 Console** 바로가기로 다시 열 수 있습니다. 호스트는 실제 서버의 입퇴장 로그를 0.25초 간격으로 읽고 변동된 인원수를 즉시 Worker에 전송합니다.
 
 공식 ATM10 8.6 서버팩을 별도 폴더에 풀고 Java 21로 NeoForge 21.1.266을 설치합니다. 서버 소유자가 Minecraft EULA에 동의한 뒤, 해당 서버 폴더의 `eula.txt`에 반영합니다. `user_jvm_args.txt`는 서버팩의 기본값을 사용합니다. Python 3.10 이상이 필요하며 패키지를 추가로 설치할 필요는 없습니다.
 

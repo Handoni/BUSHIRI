@@ -49,6 +49,17 @@ def listening(port):
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
+def start_desktop_console():
+    # The supervisor may run before sign-in. The interactive task also runs at logon.
+    scheduler = Path(os.environ["SystemRoot"]) / "System32" / "schtasks.exe"
+    try:
+        subprocess.Popen([str(scheduler), "/Run", "/TN", "BUSHIRI ATM10 Console"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+    except OSError:
+        pass  # A missing desktop viewer must not prevent the dedicated server from starting.
+
+
 def supervise(config, folder, data, generation):
     lock = acquire(data / "java.lock")
     if lock is None:
@@ -60,10 +71,12 @@ def supervise(config, folder, data, generation):
                                 "note": note, "stop_id": stop_id, "console_input": status == "running"})
 
     try:
-        state("starting")
         if listening(game_port(folder)):
             state("unmanaged")
             return
+        (data / "java-console.log").write_bytes(b"")
+        state("starting")
+        start_desktop_console()
         args = Path("libraries/net/neoforged/neoforge/21.1.266/win_args.txt")
         for file in [Path("user_jvm_args.txt"), args]:
             if not (folder / file).is_file():
@@ -77,7 +90,7 @@ def supervise(config, folder, data, generation):
                               stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW) as game:
             def output():
                 # The dedicated server also writes its complete log to logs/latest.log.
-                with (data / "java-console.log").open("wb") as log:
+                with (data / "java-console.log").open("ab") as log:
                     for line in game.stdout:
                         log.write(line)
                         log.flush()
